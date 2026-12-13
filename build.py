@@ -267,29 +267,28 @@ def build_xls(props, sheets, names, path):
 
     wb = xlwt.Workbook(encoding='utf-8')
 
-    pal = ['FFF2CC', 'D9E2F3', '2F5597', '1F3864', 'EDEDED', 'DDEBF7', '595959',
-           '404040', 'BFBFBF', 'A6A6A6', '8EA9DB', 'F2F2F2', 'FFFFFF', '000000']
-    indices = {}
-    for i, hx in enumerate(pal):
-        ci = 0x20 + i
-        wb.add_palette_colour('fm%02d' % i, ci)
-        wb.set_colour_RGB(ci, int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16))
-        indices[hx.upper()] = ci
+    cmap = {
+        'FFF2CC': 'light_yellow',
+        'D9E2F3': 'pale_blue',
+        '2F5597': 'dark_blue',
+        '1F3864': 'dark_blue',
+        'EDEDED': 'gray25',
+        'DDEBF7': 'pale_blue',
+        '595959': 'gray50',
+        '404040': 'gray40',
+        'BFBFBF': 'gray25',
+        'A6A6A6': 'gray50',
+        '8EA9DB': 'pale_blue',
+        'F2F2F2': 'gray25',
+        'FFFFFF': 'white',
+        '000000': 'black',
+    }
+
+    def cidx(hex6):
+        name = cmap.get((hex6 or '000000')[-6:].upper(), 'black')
+        return xlwt.Style.colour_map[name]
 
     cache = {}
-
-    def nearest(hx):
-        hx = (hx or 'FFFFFF')[-6:].upper()
-        if hx in indices:
-            return indices[hx]
-        r1, g1, b1 = (int(hx[i:i+2], 16) for i in (0, 2, 4))
-        best, bd = 0x08, 10 ** 9
-        for h2, ci in indices.items():
-            r2, g2, b2 = (int(h2[i:i+2], 16) for i in (0, 2, 4))
-            d = (r1-r2)**2 + (g1-g2)**2 + (b1-b2)**2
-            if d < bd:
-                best, bd = ci, d
-        return best
 
     def style_of(p):
         st = xlwt.XFStyle()
@@ -300,11 +299,11 @@ def build_xls(props, sheets, names, path):
             st.font.bold = f['b']
             st.font.italic = f['i']
             if f.get('color'):
-                st.font.colour_index = nearest(f['color'][-6:])
+                st.font.colour_index = cidx(f['color'][-6:])
         if p.get('fill'):
             pat = xlwt.Pattern()
             pat.pattern = xlwt.Pattern.SOLID_PATTERN
-            pat.pattern_fore_colour = nearest(p['fill'][-6:])
+            pat.pattern_fore_colour = cidx(p['fill'][-6:])
             st.pattern = pat
         nf = p.get('num')
         if nf == '0.00':
@@ -336,11 +335,10 @@ def build_xls(props, sheets, names, path):
         bd = p.get('borders')
         if bd:
             for pos, spec in bd.items():
-                b = xlwt.Borders.__dict__.get(pos.upper() + '_BORDER')
-                if b is None:
-                    continue
-                setattr(st.borders, pos, b)
-                setattr(st.borders, pos + '_colour', nearest(spec['col'][-6:]))
+                weight = (xlwt.Borders.MEDIUM if spec['weight'] == '2'
+                          else xlwt.Borders.THIN)
+                setattr(st.borders, pos, weight)
+                setattr(st.borders, pos + '_colour', cidx(spec['col'][-6:]))
         return st
 
     def style_id(sid):
