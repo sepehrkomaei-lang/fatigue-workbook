@@ -346,10 +346,15 @@ def build_xls(props, sheets, names, path):
             cache[sid] = style_of(props.get(sid, {}))
         return cache[sid]
 
+    created = {}
     for sh in sheets:
         ws = wb.add_sheet(sh['name'][:31])
+        created[sh['name']] = ws
         for idx, width in sh['cols']:
             ws.col(idx - 1).width = int(width / 6.0 * 256)
+
+    for sh in sheets:
+        ws = created[sh['name']]
         for row in sh['rows']:
             if row['height']:
                 ws.row(row['row'] - 1).height = int(float(row['height']) * 20)
