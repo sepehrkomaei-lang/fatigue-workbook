@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fatigue Assessment Workbook</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.45 -apple-system, system-ui, Arial, sans-serif; margin: 0;
+         padding: 24px 18px; max-width: 640px; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  p  { margin: 0 0 14px; opacity: .8; font-size: 14px; }
+  button { display: block; width: 100%; padding: 16px; margin: 10px 0;
+           border: 0; border-radius: 12px; font: inherit; font-weight: 600;
+           background: #1f3864; color: #fff; }
+  button:disabled { opacity: .4; }
+  #status { font-size: 14px; }
+  .err { color: #b00020; white-space: pre-wrap; font-size: 13px; }
+</style>
+</head>
+<body>
+<h1>Fatigue Assessment Workbook</h1>
+<p>ASME BPVC Section VIII, Division 2 (2025), Part 5.5 and Annex 3-F</p>
+<p id="status">Loading the workbook definition…</p>
+<button id="xlsx" disabled>Download the workbook (.xlsx)</button>
+<button id="xls" disabled>Download the workbook (.xls)</button>
+<div id="err" class="err"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+<script>
+const SS = 'urn:schemas-microsoft-com:office:spreadsheet';
+const statusEl = document.getElementById('status');
+const errEl = document.getElementById('err');
+
+function attr(el, name) {
+  return el.getAttributeNS(SS, name) || el.getAttribute(name) || null;
+}
+function argb(c) {
+  if (!c) return 'FFFFFFFF';
+  c = c.replace('#', '').toUpperCase();
+  return c.length === 6 ? 'FF' + c : c;
+}
+function part(spec, current) {
+  if (spec == null || spec === '') return [current, false];
+  if (spec[0] === '[') return [current + parseInt(spec.slice(1, -1), 10), false];
+  return [parseInt(spec, 10), true];
+}
+function letters(c, abs) {
+  let s = '';
+  while (c > 0) { const m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s;
+                  c = Math.floor((c - 1) / 26); }
+  return (abs ? '$' : '') + s;
+}
+function convRef(sheet, rSpec, cSpec, row, col) {
+  const [r, ra] = part(rSpec, row);
+  const [c, ca] = part(cSpec, col);
+  if (r < 1 || c < 1) return null;
+  return (sheet || '') + letters(c, ca) + (ra ? '$' : '') + r;
+}
+function convFormula(f, row, col) {
+  f = f.replace(/^=/, '');
+  return f.replace(/((?:'[^']+'!)?)R(\[-?\d+\]|\d+)?C(\[-?\d+\]|\d+)?/g,
+    (m, sheet, rSpec, cSpec) => {
+      const out = convRef(sheet, rSpec, cSpec, row, col);
+      return out === null ? m : out;
+    });
+}
+function value(cell) {
+  const data = cell.getElementsByTagNameNS(SS, 'Data')[0];
+  if (!data) return null;
+  const type = attr(data, 'Type') || 'String';
+  const txt = data.textContent || '';
+  if (type === 'Number') return /[.Ee]/.test(txt) ? parseFloat(txt) : parseInt(txt, 10);
+  if (type === 'Boolean') return txt === '1';
+  return txt;
+}
+
+function parse(xmlText) {
+  const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) {
+    throw new Error('The workbook definition could not be read.');
+  }
+
+  const styles = {};
+  for (const st of doc.getElementsByTagNameNS(SS, 'Style')) {
+    const id = attr(st, 'ID');
+    const p = {};
+    const f = st.getElementsByTagNameNS(SS, 'Font')[0];
+    if (f) p.font = {
+      name: attr(f, 'FontName') || 'Arial',
+      size: parseFloat(attr(f, 'Size') || 10),
+      bold: ['1', 'True'].includes(attr(f, 'Bold')),
+      italic: ['1', 'True'].includes(attr(f, 'Italic')),
+      color: attr(f, 'Color') ? argb(attr(f, 'Color')) : null };
+    const it = st.getElementsByTagNameNS(SS, 'Interior')[0];
+    if (it && attr(it, 'Color')) p.fill = argb(attr(it, 'Color'));
+    const nf = st.getElementsByTagNameNS(SS, 'NumberFormat')[0];
+    if (nf) p.num = attr(nf, 'Format');
+    const al = st.getElementsByTagNameNS(SS, 'Alignment')[0];
+    if (al) p.align = {
+      h: attr(al, 'Horizontal'), v: attr(al, 'Vertical'),
+      wrap: ['1', 'True'].includes(attr(al, 'WrapText')) };
+    const bd = st.getElementsByTagNameNS(SS, 'Borders')[0];
+    if (bd) {
+      p.borders = {};
+      for (const b of bd.getElementsByTagNameNS(SS, 'Border')) {
+        const pos = (attr(b, 'Position') || '').toLowerCase();
+        if (!pos) continue;
+        p.borders[pos] = {
+          weight: attr(b, 'Weight') || '1',
+          color: attr(b, 'Color') ? argb(attr(b, 'Color')) : 'FF000000' };
+      }
+    }
+    styles[id] = p;
+  }
+
+  const names = {};
+  for (const nr of doc.getElementsByTagNameNS(SS, 'NamedRange')) {
+    const ref = (attr(nr, 'RefersTo') || '').replace(/^=/, '');
+    const m = ref.match(/^('([^']+)'!)(.+)$/);
+    if (!m) continue;
+    const sheet = "'" + m[2] + "'!";
+    const rp = m[3];
+    const parts = rp.split(':');
+    const conv = parts.map(p => {
+      const mm = p.match(/^R(\[-?\d+\]|\d+)?C(\[-?\d+\]|\d+)?$/);
+      return mm ? convRef(sheet, mm[1], mm[2], 1, 1) : null;
+    });
+    if (conv.some(x => x === null)) continue;
+    names[attr(nr, 'Name')] = conv.join(':');
+  }
+
+  const sheets = [];
+  for (const wsEl of doc.getElementsByTagNameNS(SS, 'Worksheet')) {
+    const table = wsEl.getElementsByTagNameNS(SS, 'Table')[0];
+    if (!table) continue;
+    const cols = [];
+    for (const c of table.getElementsByTagNameNS(SS, 'Column')) {
+      cols.push([parseInt(attr(c, 'Index') || '1', 10),
+                 parseFloat(attr(c, 'Width') || '8')]);
+    }
+    const rows = [];
+    let rnum = 0;
+    for (const rowEl of table.getElementsByTagNameNS(SS, 'Row')) {
+      rnum += 1;
+      const height = attr(rowEl, 'Height');
+      const cells = [];
+      let cnum = 0;
+      for (const cellEl of rowEl.getElementsByTagNameNS(SS, 'Cell')) {
+        const ci = attr(cellEl, 'Index');
+        cnum = ci ? parseInt(ci, 10) : cnum + 1;
+        const span = parseInt(attr(cellEl, 'MergeAcross') || '0', 10);
+        cells.push({
+          col: cnum,
+          style: attr(cellEl, 'StyleID'),
+          span: span,
+          formula: attr(cellEl, 'Formula'),
+          value: value(cellEl),
+          text: (cellEl.getElementsByTagNameNS(SS, 'Data')[0] || {textContent: ''}).textContent
+        });
+      }
+      rows.push({ row: rnum, height: height ? parseFloat(height) : null, cells });
+    }
+    sheets.push({ name: attr(wsEl, 'Name'), cols, rows });
+  }
+  return { styles, names, sheets };
+}
+
+function styled(cell, p) {
+  if (!p) return;
+  if (p.font) {
+    cell.font = { name: p.font.name, size: p.font.size, bold: p.font.bold,
+                  italic: p.font.italic,
+                  color: p.font.color ? { argb: p.font.color } : undefined };
+  }
+  if (p.fill) {
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: p.fill } };
+  }
+  if (p.num) cell.numFmt = p.num;
+  if (p.align) {
+    cell.alignment = {
+      horizontal: { center: 'center', left: 'left', right: 'right' }[(p.align.h || '').toLowerCase()],
+      vertical: { top: 'top', center: 'middle', bottom: 'bottom' }[(p.align.v || '').toLowerCase()],
+      wrapText: !!p.align.wrap };
+  }
+  if (p.borders) {
+    const b = {};
+    for (const [pos, spec] of Object.entries(p.borders)) {
+      b[pos] = { style: spec.weight === '2' ? 'medium' : 'thin', color: { argb: spec.color } };
+    }
+    cell.border = b;
+  }
+}
+
+function download(buffer, name, mime) {
+  const blob = new Blob([buffer], { type: mime });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+}
+
+let parsed = null;
+
+function buildNameRegex(names) {
+  const list = Object.keys(names).sort((a, b) => b.length - a.length)
+    .map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return list.length
+    ? new RegExp('(?<![A-Za-z0-9_])(' + list.join('|') + ')(?![A-Za-z0-9_])', 'g')
+    : null;
+}
+
+function substitute(f, names, re) {
+  if (!re) return f;
+  return f.replace(re, m => names[m]);
+}
+
+async function makeXlsx() {
+  const wb = new ExcelJS.Workbook();
+  wb.calcProperties.fullCalcOnLoad = true;
+  const nameRe = buildNameRegex(parsed.names);
+  for (const sh of parsed.sheets) {
+    const ws = wb.addWorksheet(sh.name);
+    for (const [i, w] of sh.cols) ws.getColumn(i).width = Math.max(1, w / 6);
+    for (const row of sh.rows) {
+      if (row.height) ws.getRow(row.row).height = row.height;
+      for (const cell of row.cells) {
+        const c = ws.getCell(row.row, cell.col);
+        if (cell.formula) {
+          c.value = { formula: substitute(convFormula(cell.formula, row.row, cell.col),
+                                          parsed.names, nameRe) };
+        } else if (cell.value !== null) {
+          c.value = cell.value;
+        }
+        styled(c, parsed.styles[cell.style]);
+        if (cell.span) {
+          ws.mergeCells(row.row, cell.col, row.row, cell.col + cell.span);
+        }
+      }
+    }
+  }
+  const buf = await wb.xlsx.writeBuffer();
+  download(buf, 'Fatigue_Assessment_ASME_VIII-2_2025.xlsx',
+           'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
+
+function makeXls() {
+  const wb = XLSX.utils.book_new();
+  const nameRe = buildNameRegex(parsed.names);
+  for (const sh of parsed.sheets) {
+    const cells = {};
+    for (const row of sh.rows) {
+      for (const cell of row.cells) {
+        const addr = XLSX.utils.encode_cell({ r: row.row - 1, c: cell.col - 1 });
+        if (cell.formula) {
+          cells[addr] = { t: 'n', f: substitute(convFormula(cell.formula, row.row, cell.col),
+                                                parsed.names, nameRe) };
+        } else if (typeof cell.value === 'number') {
+          cells[addr] = { t: 'n', v: cell.value };
+        } else if (typeof cell.value === 'string') {
+          cells[addr] = { t: 's', v: cell.value };
+        }
+      }
+    }
+    const ws = { '!ref': 'A1', '!cells': cells };
+    const lastRow = sh.rows.length;
+    let lastCol = 1;
+    for (const row of sh.rows) {
+      for (const cell of row.cells) lastCol = Math.max(lastCol, cell.col + (cell.span || 0));
+    }
+    cells['!ref'] = 'A1:' + XLSX.utils.encode_col(lastCol - 1) + lastRow;
+    const merges = [];
+    for (const row of sh.rows) {
+      for (const cell of row.cells) {
+        if (cell.span) {
+          merges.push({ s: { r: row.row - 1, c: cell.col - 1 },
+                        e: { r: row.row - 1, c: cell.col - 1 + cell.span } });
+        }
+      }
+    }
+    if (merges.length) cells['!merges'] = merges;
+    XLSX.utils.book_append_sheet(wb, ws, sh.name.substring(0, 31));
+  }
+  const out = XLSX.write(wb, { bookType: 'biff8', type: 'array' });
+  download(out, 'Fatigue_Assessment_ASME_VIII-2_2025.xls', 'application/vnd.ms-excel');
+}
+
+(async function main() {
+  try {
+    const res = await fetch('source.xml', { cache: 'no-store' });
+    if (!res.ok) throw new Error('source.xml not found (' + res.status + ')');
+    parsed = parse(await res.text());
+    statusEl.textContent = parsed.sheets.length + ' worksheets are ready: ' +
+      parsed.sheets.map(s => s.name).join(', ');
+    const xlsx = document.getElementById('xlsx');
+    const xls = document.getElementById('xls');
+    xlsx.disabled = false;
+    xls.disabled = !(window.ExcelJS) || !(window.XLSX);
+    xlsx.addEventListener('click', () => {
+      makeXlsx().catch(e => { errEl.textContent = String(e); });
+    });
+    xls.addEventListener('click', () => {
+      try { makeXls(); } catch (e) { errEl.textContent = String(e); }
+    });
+  } catch (e) {
+    statusEl.textContent = 'The workbook could not be built.';
+    errEl.textContent = String(e);
+  }
+})();
+</script>
+</body>
+</html>
