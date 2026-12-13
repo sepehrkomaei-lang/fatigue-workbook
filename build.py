@@ -376,8 +376,12 @@ def main():
     props, sheets, names = read_workbook('source.xml')
     build_xlsx(props, sheets, names, BASE + '.xlsx')
     print('written', BASE + '.xlsx')
-    build_xls(props, sheets, names, BASE + '.xls')
-    print('written', BASE + '.xls')
+    try:
+        build_xls(props, sheets, names, BASE + '.xls')
+        print('written', BASE + '.xls')
+    except Exception:
+        import traceback
+        traceback.print_exc()
 
 
 if __name__ == '__main__':
