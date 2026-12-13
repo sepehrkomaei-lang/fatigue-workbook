@@ -19,15 +19,21 @@ jobs:
           python-version: '3.11'
 
       - name: Install
-        run: pip install openpyxl xlwt
+        run: pip install openpyxl
 
-      - name: Make the xlwt formula parser run on Python 3
-        run: |
-          sed -i 's/xrange/range/g' \
-            "$(python -c "import xlwt, os; print(os.path.dirname(xlwt.__file__))")/ExcelFormulaParser.py"
-
-      - name: Build the Excel files
+      - name: Build the .xlsx workbook
         run: python build.py
+
+      - name: Install LibreOffice
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libreoffice-calc
+
+      - name: Convert to the .xls format
+        run: |
+          soffice --headless --convert-to xls --outdir . \
+            Fatigue_Assessment_ASME_VIII-2_2025.xlsx
+          ls -l Fatigue_Assessment_ASME_VIII-2_2025.*
 
       - name: Publish the files to the repository
         run: |
