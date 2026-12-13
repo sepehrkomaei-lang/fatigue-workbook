@@ -14,7 +14,10 @@ from openpyxl.styles import Font, PatternFill, Border, Side, Alignment
 from openpyxl.utils import get_column_letter
 from openpyxl.workbook.defined_name import DefinedName
 
-import xlwt
+try:
+    import xlwt
+except ImportError:  # the .xls file is produced by LibreOffice from the .xlsx
+    xlwt = None
 
 SS = '{urn:schemas-microsoft-com:office:spreadsheet}'
 BASE = 'Fatigue_Assessment_ASME_VIII-2_2025'
