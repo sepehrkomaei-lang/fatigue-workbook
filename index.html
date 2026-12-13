@@ -225,6 +225,7 @@ async function makeXlsx() {
   for (const sh of parsed.sheets) {
     const ws = wb.addWorksheet(sh.name);
     for (const [i, w] of sh.cols) ws.getColumn(i).width = Math.max(1, w / 6);
+    const merges = [];
     for (const row of sh.rows) {
       if (row.height) ws.getRow(row.row).height = row.height;
       for (const cell of row.cells) {
@@ -236,10 +237,15 @@ async function makeXlsx() {
           c.value = cell.value;
         }
         styled(c, parsed.styles[cell.style]);
-        if (cell.span) {
-          ws.mergeCells(row.row, cell.col, row.row, cell.col + cell.span);
-        }
+        if (cell.span) merges.push([row.row, cell.col, cell.col + cell.span]);
       }
+    }
+    merges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const used = [];
+    for (const m of merges) {
+      if (used.some(u => u[0] === m[0] && u[1] <= m[2] && m[1] <= u[2])) continue;
+      used.push(m);
+      try { ws.mergeCells(m[0], m[1], m[0], m[2]); } catch (e) { /* skip */ }
     }
   }
   const buf = await wb.xlsx.writeBuffer();
