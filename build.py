@@ -355,20 +355,20 @@ def build_xls(props, sheets, names, path):
                 ws.row(row['row'] - 1).height = int(float(row['height']) * 20)
             for cell in row['cells']:
                 r, c = row['row'] - 1, cell['col'] - 1
-                val = cell_value(None, cell['data'], row['row'], cell['col'])
                 if cell['formula']:
                     f = conv_formula(cell['formula'], row['row'], cell['col'])
                     if name_re is not None:
                         f = name_re.sub(lambda m: refmap[m.group(1)], f)
-                    ws.write(r, c, xlwt.Formula(f), style_id(cell['style']))
-                elif val is not None:
-                    ws.write(r, c, val, style_id(cell['style']))
+                    label = xlwt.Formula(f)
                 else:
-                    ws.write(r, c, '', style_id(cell['style']))
+                    label = cell_value(None, cell['data'], row['row'], cell['col'])
+                    if label is None:
+                        label = ''
                 if cell['span']:
-                    ws.write_merge(r, r, c, c + cell['span'], cell['data'].text
-                                    if cell['data'] is not None else '',
+                    ws.write_merge(r, r, c, c + cell['span'], label,
                                     style_id(cell['style']))
+                else:
+                    ws.write(r, c, label, style_id(cell['style']))
     wb.save(path)
 
 
