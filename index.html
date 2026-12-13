@@ -296,9 +296,19 @@ function makeXls() {
 
 (async function main() {
   try {
-    const res = await fetch('source.xml', { cache: 'no-store' });
-    if (!res.ok) throw new Error('source.xml not found (' + res.status + ')');
-    parsed = parse(await res.text());
+    const sources = [
+      'source.xml',
+      'https://raw.githubusercontent.com/sepehrkomaei-lang/fatigue-workbook/main/source.xml'
+    ];
+    let text = null;
+    for (const url of sources) {
+      try {
+        const res = await fetch(url, { cache: 'no-store' });
+        if (res.ok) { text = await res.text(); break; }
+      } catch (e) { /* try the next address */ }
+    }
+    if (text === null) throw new Error('The workbook definition could not be loaded.');
+    parsed = parse(text);
     statusEl.textContent = parsed.sheets.length + ' worksheets are ready: ' +
       parsed.sheets.map(s => s.name).join(', ');
     const xlsx = document.getElementById('xlsx');
