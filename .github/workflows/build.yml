@@ -21,6 +21,11 @@ jobs:
       - name: Install
         run: pip install openpyxl xlwt
 
+      - name: Make the xlwt formula parser run on Python 3
+        run: |
+          sed -i 's/xrange/range/g' \
+            "$(python -c "import xlwt, os; print(os.path.dirname(xlwt.__file__))")/ExcelFormulaParser.py"
+
       - name: Build the Excel files
         run: python build.py
 
