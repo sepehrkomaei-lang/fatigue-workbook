@@ -148,7 +148,18 @@ def apply_style(cell, p):
 # --------------------------------------------------------------- read XML ---
 
 def read_workbook(path):
-    root = ET.parse(path).getroot()
+    try:
+        root = ET.parse(path).getroot()
+    except ET.ParseError as e:
+        line, col = e.position
+        print('Parse error:', e)
+        with open(path, encoding='utf-8') as fh:
+            for i, text in enumerate(fh, 1):
+                if i == line:
+                    text = text.rstrip('\n')
+                    print(text)
+                    print(' ' * (col - 1) + '^')
+        raise
     props = parse_styles(root)
     sheets = []
     for ws_el in root.findall(SS + 'Worksheet'):
